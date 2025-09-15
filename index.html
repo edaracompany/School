@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>نظام إدارة مدارس - تجريبي (DOM Only) - مع اقساط ومخزون وحسابات</title>
+  <style>
+    :root{--bg:#f4f8fb; --card:#ffffff; --accent:#1266f1; --muted:#6b7280; --success:#16a34a}
+    *{box-sizing:border-box}
+    body{font-family: 'Segoe UI', Tahoma, Arial, sans-serif; margin:0; background:var(--bg); color:#0f172a}
+    .app{display:flex; min-height:100vh}
+    .sidebar{width:320px; background:linear-gradient(180deg,#0f172a 0%, #08306b 100%); color:#fff; padding:20px}
+    .brand{font-weight:700;font-size:1.25rem;margin-bottom:8px}
+    .muted{color:var(--muted)}
+    .sections{margin-top:12px}
+    .section-btn{display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:8px; cursor:pointer; margin-bottom:8px; background:transparent; border:1px solid rgba(255,255,255,0.06)}
+    .section-btn.active{background:rgba(255,255,255,0.06)}
+    .main{flex:1; padding:24px}
+    .topbar{display:flex; justify-content:space-between; align-items:center; gap:12px}
+    .grid{display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:16px; margin-top:18px}
+    .card{background:var(--card); border-radius:10px; padding:16px; box-shadow:0 6px 18px rgba(2,6,23,0.06)}
+    .btn{display:inline-block;padding:8px 12px;border-radius:8px;background:var(--accent);color:#fff;text-decoration:none;cursor:pointer;border:0}
+    .btn.ghost{background:transparent;border:1px solid #ddd;color:var(--muted)}
+    .form-row{display:flex; gap:8px; margin-top:8px}
+    .form-row input, .form-row select, textarea{flex:1;padding:8px;border-radius:6px;border:1px solid #e6eef8}
+    table{width:100%; border-collapse:collapse;margin-top:12px}
+    th,td{padding:8px;border-bottom:1px solid #f1f5f9;text-align:right}
+    .small{font-size:0.85rem}
+    @media (max-width:900px){.sidebar{display:none}.app{flex-direction:column}}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">إدارة - نظام المدارس (تجريبي)</div>
+      <div class="muted">نظام مبني على DOM — البيانات تختفي عند إعادة التحميل كما طلبت</div>
+      <div style="margin-top:12px"><input id="globalSearch" placeholder="ابحث في النظام (اسم/فصل/مادة)" style="width:100%;padding:8px;border-radius:6px;border:0"/></div>
+
+      <nav class="sections" id="sectionsList"></nav>
+      <div style="margin-top:16px;font-size:0.85rem;color:#dbeafe">الحالات: <span id="statusCount">جاري التحميل...</span></div>
+    </aside>
+
+    <main class="main">
+      <div class="topbar">
+        <h1 id="currentSectionTitle">لوحة التحكم</h1>
+        <div>
+          <button class="btn" id="btnResetAll">إعادة ضبط النظام (يمسح كل البيانات)</button>
+        </div>
+      </div>
+
+      <div id="sectionContent">
+        <div class="grid" id="dashboard">
+          <div class="card">
+            <h3>ملخص سريع</h3>
+            <div style="display:flex;gap:12px;margin-top:12px">
+              <div><div class="muted">الطلاب</div><div id="statStudents">0</div></div>
+              <div><div class="muted">المعلمين</div><div id="statTeachers">0</div></div>
+              <div><div class="muted">الصفوف</div><div id="statClasses">0</div></div>
+              <div><div class="muted">المواد</div><div id="statSubjects">0</div></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>حسابات (دخل / مصروفات)</h3>
+            <div style="margin-top:8px">
+              <div class="muted">دخل اليوم: <strong id="incomeDay">0</strong></div>
+              <div class="muted">دخل الأسبوع: <strong id="incomeWeek">0</strong></div>
+              <div class="muted">دخل الشهر: <strong id="incomeMonth">0</strong></div>
+              <div class="muted">دخل السنة: <strong id="incomeYear">0</strong></div>
+              <hr/>
+              <div class="muted">مصروفات المخزون اليوم: <strong id="expenseInvDay">0</strong></div>
+              <div class="muted">مستحقات (الرواتب غير المصروفة): <strong id="teachersOwed">0</strong></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>تعاملات سريعة</h3>
+            <div class="form-row">
+              <input id="quickName" placeholder="اسم (طالب/معلم)" />
+              <select id="quickType"><option value="student">طالب</option><option value="teacher">معلم</option></select>
+              <button class="btn" id="quickAdd">إضافة سريعة</button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </main>
+  </div>
+
+  <script>
+  const DB = {
+    students: [], teachers: [], classes: [], sections: [], subjects: [], schedules: [], exams: [], grades: [], attendance: [], parents: [],
+    fees: [], // {id, studentId, total, installment, createdDate}
+    feePayments: [], // {id, feeId, studentId, amount, date}
+    staff: [], payroll: [], // payroll: {id, staffId, amount, date, paid}
+    library: [], inventory: [], // inventory: {id,name,qty,costPerUnit,date}
+    inventoryPurchases: [], // same as inventory entries
+    activities: [], transport: [], reports: [], roles:[{id:'admin',name:'مشرف'}]
+  };
+
+  const SECTIONS = [
+    'الطلاب','المعلمين','الصفوف','الشعب / الفصول','المواد الدراسية','الجداول / الحصص','الامتحانات','الدرجات','الحضور والغياب','أولياء الأمور','الرسوم الدراسية والفواتير','شؤون الموظفين','الرواتب والمحاسبة','المكتبة','المخزون','الأنشطة المدرسية','النقل المدرسي','التقارير','الصلاحيات والأمان'
+  ];
+
+  const $$ = s=>document.querySelector(s);
+  const uid = (p='id')=>p+Math.random().toString(36).slice(2,9);
+
+  const sectionsList = $$('#sectionsList');
+  SECTIONS.forEach((s,i)=>{ const btn=document.createElement('div'); btn.className='section-btn'; btn.dataset.index=i; btn.innerHTML=`<i>📁</i><div>${s}</div>`; btn.addEventListener('click',()=>openSection(i)); sectionsList.appendChild(btn); });
+
+  function setActiveSidebar(idx){ document.querySelectorAll('.section-btn').forEach(el=>el.classList.toggle('active', +el.dataset.index===+idx)); }
+
+  const sectionContent = $$('#sectionContent');
+  function openSection(idx){ setActiveSidebar(idx); const name = SECTIONS[idx]; $$('#currentSectionTitle').innerText = name; switch(name){
+      case 'الطلاب': renderStudents(); break; case 'المعلمين': renderTeachers(); break; case 'الصفوف': renderClasses(); break; case 'الشعب / الفصول': renderSections(); break; case 'المواد الدراسية': renderSubjects(); break; case 'الجداول / الحصص': renderSchedules(); break; case 'الامتحانات': renderExams(); break; case 'الدرجات': renderGrades(); break; case 'الحضور والغياب': renderAttendance(); break; case 'أولياء الأمور': renderParents(); break; case 'الرسوم الدراسية والفواتير': renderFees(); break; case 'شؤون الموظفين': renderStaff(); break; case 'الرواتب والمحاسبة': renderPayroll(); break; case 'المكتبة': renderLibrary(); break; case 'المخزون': renderInventory(); break; case 'الأنشطة المدرسية': renderActivities(); break; case 'النقل المدرسي': renderTransport(); break; case 'التقارير': renderReports(); break; case 'الصلاحيات والأمان': renderRoles(); break; default: sectionContent.innerHTML='<div class="card">قسم قيد التطوير</div>' }
+    refreshStats(); }
+
+  function refreshStats(){ $$('#statStudents').innerText = DB.students.length; $$('#statTeachers').innerText = DB.teachers.length; $$('#statClasses').innerText = DB.classes.length; $$('#statSubjects').innerText = DB.subjects.length; $$('#statusCount').innerText = `طلاب ${DB.students.length} — معلمين ${DB.teachers.length} — صفوف ${DB.classes.length}`; computeDashboardTotals(); }
+
+  // ---------- الطلاب (مع إمكانية إنشاء قسط عند التسجيل) ----------
+  function renderStudents(){ sectionContent.innerHTML = `
+    <div class="card">
+      <h3>الطلاب</h3>
+      <div class="form-row">
+        <input id="studentName" placeholder="اسم الطالب" />
+        <select id="studentClass"></select>
+        <select id="studentSection"></select>
+      </div>
+      <div class="form-row" style="margin-top:6px">
+        <input id="studentTuition" placeholder="مجموع الرسوم (مثال: 5000)" />
+        <input id="studentInstallment" placeholder="قيمة القسط المقترحة (مثال: 1000)" />
+        <button class="btn" id="addStudentBtn">اضافة طالب + فاتورة</button>
+      </div>
+      <table id="studentsTable"><thead><tr><th>الاسم</th><th>الصف</th><th>الشعبة</th><th>المبلغ الكلي</th><th>مدفوع</th><th>المتبقي</th><th>اجراءات</th></tr></thead><tbody></tbody></table>
+    </div>
+    `;
+    const selClass = $$('#studentClass'); const selSection = $$('#studentSection');
+    function refreshClassOptions(){ selClass.innerHTML = '<option value="">اختر صف</option>' + DB.classes.map(c=>`<option value="${c.id}">${c.name}</option>`).join(''); }
+    function refreshSectionOptions(classId){ let list = DB.sections.filter(s=>s.classId===classId); selSection.innerHTML = '<option value="">اختر شعبة</option>' + list.map(s=>`<option value="${s.id}">${s.name}</option>`).join(''); }
+    refreshClassOptions(); selClass.addEventListener('change', e=>refreshSectionOptions(e.target.value));
+
+    $$('#addStudentBtn').addEventListener('click', ()=>{
+      const name = $$('#studentName').value.trim(); const classId = selClass.value; const sectionId = selSection.value; const total = Number($$('#studentTuition').value) || 0; const installment = Number($$('#studentInstallment').value) || 0;
+      if(!name || !classId){ alert('ضع اسم الطالب واختر الصف.'); return; }
+      const student = {id:uid('stu'), name, classId, sectionId, parentId:null}; DB.students.push(student);
+      if(total>0){ const fee = {id:uid('fee'), studentId:student.id, total, installment, createdDate:new Date().toISOString().slice(0,10)}; DB.fees.push(fee); }
+      renderStudents();
+    });
+
+    const tbody = sectionContent.querySelector('#studentsTable tbody'); tbody.innerHTML = '';
+    DB.students.forEach(s=>{
+      const cls = DB.classes.find(c=>c.id===s.classId)?.name || '-'; const sec = DB.sections.find(x=>x.id===s.sectionId)?.name || '-';
+      const studentFees = DB.fees.filter(f=>f.studentId===s.id); const total = studentFees.reduce((a,b)=>a+b.total,0);
+      const paid = DB.feePayments.filter(p=>p.studentId===s.id).reduce((a,b)=>a+Number(b.amount),0);
+      const remaining = total - paid;
+      const tr = document.createElement('tr'); tr.innerHTML = `<td>${s.name}</td><td>${cls}</td><td>${sec}</td><td>${total}</td><td>${paid}</td><td>${remaining}</td><td class="actions"><button class="btn ghost" data-id="${s.id}" data-action="viewFees">دفعات</button><button class="btn" data-id="${s.id}" data-action="del">حذف</button></td>`;
+      tbody.appendChild(tr);
+    });
+
+    tbody.addEventListener('click', e=>{
+      const btn = e.target.closest('button'); if(!btn) return; const id = btn.dataset.id; const act = btn.dataset.action;
+      if(act==='del'){ if(confirm('حذف الطالب؟')){ DB.students = DB.students.filter(x=>x.id!==id); DB.fees = DB.fees.filter(f=>f.studentId!==id); DB.feePayments = DB.feePayments.filter(p=>p.studentId!==id); renderStudents(); }}
+      if(act==='viewFees'){
+        const student = DB.students.find(x=>x.id===id); showFeeModalForStudent(student);
+      }
+    });
+    refreshStats();
+  }
+
+  function showFeeModalForStudent(student){
+    // simple in-page modal-like panel
+    sectionContent.innerHTML = `
+      <div class="card">
+        <h3>دفعات: ${student.name}</h3>
+        <div class="form-row"><input id="newFeeTotal" placeholder="مجموع الرسوم (مثال: 5000)"/><input id="newFeeInstall" placeholder="قيمة القسط (مثال:1000)"/><button class="btn" id="createFeeBtn">انشاء فاتورة</button></div>
+        <div style="margin-top:10px" class="muted">اضف دفعات يدوياً أو اضغط على "سجل دفعة" لكل فاتورة</div>
+        <div id="feeList"></div>
+        <div style="margin-top:12px"><button class="btn ghost" id="backToStudents">العودة</button></div>
+      </div>
+    `;
+    $$('#createFeeBtn').addEventListener('click', ()=>{ const total=Number($$('#newFeeTotal').value)||0; const inst=Number($$('#newFeeInstall').value)||0; if(!total){alert('ادخل مبلغ');return;} DB.fees.push({id:uid('fee'), studentId:student.id, total, installment:inst, createdDate:new Date().toISOString().slice(0,10)}); renderFeeList(); });
+    $$('#backToStudents').addEventListener('click', ()=>renderStudents());
+    function renderFeeList(){ const container = $$('#feeList'); container.innerHTML=''; const fees = DB.fees.filter(f=>f.studentId===student.id);
+      if(fees.length===0) container.innerHTML='<div class="muted">لا توجد فواتير</div>';
+      fees.forEach(f=>{
+        const paid = DB.feePayments.filter(p=>p.feeId===f.id).reduce((a,b)=>a+Number(b.amount),0);
+        const rem = f.total - paid;
+        const nextInstall = Math.min(f.installment || rem, rem);
+        const div = document.createElement('div'); div.style.borderTop='1px solid #eee'; div.style.padding='8px 0'; div.innerHTML = `<div>فاتورة (${f.id}) — الكلي: ${f.total} — مدفوع: ${paid} — المتبقي: ${rem} — قسط مقترح: ${f.installment||0}</div>
+          <div class="form-row" style="margin-top:8px"><input class="payAmt" placeholder="المبلغ (الافتراضي: ${nextInstall})"/><input class="payDate" value="${new Date().toISOString().slice(0,10)}"/><button class="btn payBtn" data-fee="${f.id}">سجل دفعة</button><button class="btn ghost delFee" data-fee="${f.id}">حذف فاتورة</button></div>`;
+        container.appendChild(div);
+      });
+      container.querySelectorAll('.payBtn').forEach(b=>b.addEventListener('click', e=>{ const feeId=b.dataset.fee; const parent = b.closest('div'); const amtInput = parent.querySelector('.payAmt'); const dateInput = parent.querySelector('.payDate'); const amt = Number(amtInput.value) || Number(DB.fees.find(x=>x.id===feeId).installment) || 0; if(!amt){alert('ادخل مبلغ');return;} DB.feePayments.push({id:uid('fp'), feeId, studentId:student.id, amount:amt, date:dateInput.value||new Date().toISOString().slice(0,10)}); renderFeeList(); renderStudents(); }));
+      container.querySelectorAll('.delFee').forEach(b=>b.addEventListener('click', e=>{ if(confirm('حذف الفاتورة والدفعات المرتبطة؟')){ const feeId=b.dataset.fee; DB.fees = DB.fees.filter(x=>x.id!==feeId); DB.feePayments = DB.feePayments.filter(x=>x.feeId!==feeId); renderFeeList(); renderStudents(); } }));
+    }
+    renderFeeList();
+  }
+
+  // ---------- المعلمين ----------
+  function renderTeachers(){ sectionContent.innerHTML = `
+    <div class="card"><h3>المعلمين</h3>
+    <div class="form-row"><input id="teacherName" placeholder="اسم المعلم" /><select id="teacherSubject"></select><button class="btn" id="addTeacherBtn">اضافة معلم</button></div>
+    <table id="teachersTable"><thead><tr><th>الاسم</th><th>المادة</th><th>الواجب</th><th>اجراءات</th></tr></thead><tbody></tbody></table></div>
+  `;
+    const sel = $$('#teacherSubject'); sel.innerHTML = '<option value="">اختار مادة</option>' + DB.subjects.map(s=>`<option value="${s.id}">${s.name}</option>`).join('');
+    $$('#addTeacherBtn').addEventListener('click', ()=>{ const name=$$('#teacherName').value.trim(); const subjectId=sel.value; if(!name){alert('ضع اسم المعلم');return;} DB.teachers.push({id:uid('t'), name, subjectId}); renderTeachers(); });
+    const tbody = sectionContent.querySelector('#teachersTable tbody'); tbody.innerHTML=''; DB.teachers.forEach(t=>{ const subj = DB.subjects.find(s=>s.id===t.subjectId)?.name||'-'; const due = DB.payroll.filter(p=>p.staffId===t.id && !p.paid).reduce((a,b)=>a+Number(b.amount),0); const tr=document.createElement('tr'); tr.innerHTML=`<td>${t.name}</td><td>${subj}</td><td>${due}</td><td class="actions"><button class="btn ghost" data-id="${t.id}" data-act="edit">تعديل</button><button class="btn" data-id="${t.id}" data-act="del">حذف</button></td>`; tbody.appendChild(tr); });
+    tbody.addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; const id=b.dataset.id; const act=b.dataset.act; if(act==='del'){ if(confirm('حذف؟')){ DB.teachers=DB.teachers.filter(x=>x.id!==id); renderTeachers(); }} if(act==='edit'){ const t=DB.teachers.find(x=>x.id===id); const name=prompt('اسم',t.name); if(name){t.name=name; renderTeachers();}} });
+    refreshStats(); }
+
+  // ---------- الصفوف، الشعب، المواد، الجداول، الامتحانات، الدرجات، الحضور، أولياء الأمور (مبسط) ----------
+  function renderClasses(){ sectionContent.innerHTML=`<div class="card"><h3>الصفوف</h3><div class="form-row"><input id="className" placeholder="اسم الصف (مثال: الصف الأول)"/><button class="btn" id="addClassBtn">اضافة صف</button></div><table id="classesTable"><thead><tr><th>الصف</th><th>اجراءات</th></tr></thead><tbody></tbody></table></div>`; $$('#addClassBtn').addEventListener('click', ()=>{ const name=$$('#className').value.trim(); if(!name){alert('اكتب اسم الصف');return;} DB.classes.push({id:uid('c'), name}); renderClasses(); }); const tbody=sectionContent.querySelector('#classesTable tbody'); tbody.innerHTML=''; DB.classes.forEach(c=>{ const tr=document.createElement('tr'); tr.innerHTML=`<td>${c.name}</td><td class="actions"><button class="btn ghost" data-id="${c.id}" data-act="edit">تعديل</button><button class="btn" data-id="${c.id}" data-act="del">حذف</button></td>`; tbody.appendChild(tr); }); tbody.addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; const id=b.dataset.id; const act=b.dataset.act; if(act==='del'){ if(confirm('حذف الصف؟')){ DB.classes=DB.classes.filter(x=>x.id!==id); DB.sections=DB.sections.filter(s=>s.classId!==id); DB.students=DB.students.map(st=>st.classId===id?{...st,classId:'',sectionId:''}:st); renderClasses(); }} if(act==='edit'){ const c=DB.classes.find(x=>x.id===id); const name=prompt('اسم الصف',c.name); if(name){c.name=name; renderClasses();}} }); refreshStats(); }
+
+  function renderSections(){ sectionContent.innerHTML=`<div class="card"><h3>الشعب / الفصول</h3><div class="form-row"><select id="secClass"></select><input id="secName" placeholder="اسم الشعبة (مثال: شعبة أ)" /><button class="btn" id="addSecBtn">اضافة شعبة</button></div><table id="sectionsTable"><thead><tr><th>الشعبة</th><th>الصف</th><th>اجراءات</th></tr></thead><tbody></tbody></table></div>`; const sel = $$('#secClass'); sel.innerHTML = '<option value="">اختر صف</option>' + DB.classes.map(c=>`<option value="${c.id}">${c.name}</option>`).join(''); $$('#addSecBtn').addEventListener('click', ()=>{ const classId=sel.value; const name=$$('#secName').value.trim(); if(!classId||!name){alert('اختر صف وادخل اسم الشعبة');return;} DB.sections.push({id:uid('sec'), classId, name}); renderSections(); }); const tbody = sectionContent.querySelector('#sectionsTable tbody'); tbody.innerHTML=''; DB.sections.forEach(s=>{ const cls=DB.classes.find(c=>c.id===s.classId)?.name||'-'; const tr=document.createElement('tr'); tr.innerHTML=`<td>${s.name}</td><td>${cls}</td><td class="actions"><button class="btn ghost" data-id="${s.id}" data-act="edit">تعديل</button><button class="btn" data-id="${s.id}" data-act="del">حذف</button></td>`; tbody.appendChild(tr); }); tbody.addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; const id=b.dataset.id; const act=b.dataset.act; if(act==='del'){ if(confirm('حذف الشعبة؟')){ DB.sections=DB.sections.filter(x=>x.id!==id); DB.students=DB.students.map(st=>st.sectionId===id?{...st,sectionId:''}:st); renderSections(); }} if(act==='edit'){ const s=DB.sections.find(x=>x.id===id); const name=prompt('اسم الشعبة',s.name); if(name){s.name=name; renderSections();}} }); refreshStats(); }
+
+  function renderSubjects(){ sectionContent.innerHTML = `<div class="card"><h3>المواد الدراسية</h3><div class="form-row"><input id="subjectName" placeholder="اسم المادة"/><button class="btn" id="addSubjectBtn">اضافة مادة</button></div><table id="subjectsTable"><thead><tr><th>المادة</th><th>اجراءات</th></tr></thead><tbody></tbody></table></div>`; $$('#addSubjectBtn').addEventListener('click', ()=>{ const name=$$('#subjectName').value.trim(); if(!name){alert('اكتب اسم المادة');return;} DB.subjects.push({id:uid('sub'), name}); renderSubjects(); }); const tbody=sectionContent.querySelector('#subjectsTable tbody'); tbody.innerHTML=''; DB.subjects.forEach(s=>{ const tr=document.createElement('tr'); tr.innerHTML=`<td>${s.name}</td><td class="actions"><button class="btn ghost" data-id="${s.id}" data-act="edit">تعديل</button><button class="btn" data-id="${s.id}" data-act="del">حذف</button></td>`; tbody.appendChild(tr); }); tbody.addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; const id=b.dataset.id; const act=b.dataset.act; if(act==='del'){ if(confirm('حذف المادة؟')){ DB.subjects=DB.subjects.filter(x=>x.id!==id); DB.teachers=DB.teachers.map(t=>t.subjectId===id?{...t,subjectId:''}:t); renderSubjects(); }} if(act==='edit'){ const s=DB.subjects.find(x=>x.id===id); const name=prompt('اسم المادة',s.name); if(name){s.name=name; renderSubjects();}} }); refreshStats(); }
+
+  function renderSchedules(){ sectionContent.innerHTML = `<div class="card"><h3>الجداول / الحصص</h3><div class="form-row"><select id="schClass"></select><select id="schSection"></select><select id="schSubject"></select><select id="schTeacher"></select></div><div class="form-row"><input id="schDay" placeholder="اليوم (مثل: الأحد)" /><input id="schStart" placeholder="بداية (HH:MM)" /><input id="schEnd" placeholder="نهاية (HH:MM)" /><button class="btn" id="addScheduleBtn">اضافة حصة</button></div><table id="schTable"><thead><tr><th>اليوم</th><th>الصف</th><th>شعبة</th><th>المادة</th><th>المعلم</th><th>الوقت</th><th>اجراءات</th></tr></thead><tbody></tbody></table></div>`; $$('#schClass').innerHTML = '<option value="">اختر صف</option>' + DB.classes.map(c=>`<option value="${c.id}">${c.name}</option>`).join(''); $$('#schSubject').innerHTML = '<option value="">اختر مادة</option>' + DB.subjects.map(s=>`<option value="${s.id}">${s.name}</option>`).join(''); $$('#schTeacher').innerHTML = '<option value="">اختر معلم</option>' + DB.teachers.map(t=>`<option value="${t.id}">${t.name}</option>`).join(''); $$('#schClass').addEventListener('change', e=>{ const classId=e.target.value; $$('#schSection').innerHTML = '<option value="">اختر شعبة</option>' + DB.sections.filter(s=>s.classId===classId).map(s=>`<option value="${s.id}">${s.name}</option>`).join(''); }); $$('#addScheduleBtn').addEventListener('click', ()=>{ const classId=$$('#schClass').value; const sectionId=$$('#schSection').value; const subjectId=$$('#schSubject').value; const teacherId=$$('#schTeacher').value; const day=$$('#schDay').value.trim(); const start=$$('#schStart').value.trim(); const end=$$('#schEnd').value.trim(); if(!classId||!subjectId||!day||!start||!end){ alert('تأكد من ملء الحقول الأساسية'); return; } DB.schedules.push({id:uid('sch'), classId, sectionId, subjectId, teacherId, day, start, end}); renderSchedules(); }); const tbody = sectionContent.querySelector('#schTable tbody'); tbody.innerHTML=''; DB.schedules.forEach(s=>{ const cls=DB.classes.find(c=>c.id===s.classId)?.name||'-'; const sec=DB.sections.find(x=>x.id===s.sectionId)?.name||'-'; const subj=DB.subjects.find(x=>x.id===s.subjectId)?.name||'-'; const t=DB.teachers.find(x=>x.id===s.teacherId)?.name||'-'; const tr=document.createElement('tr'); tr.innerHTML=`<td>${s.day}</td><td>${cls}</td><td>${sec}</td><td>${subj}</td><td>${t}</td><td>${s.start} - ${s.end}</td><td class="actions"><button class="btn ghost" data-id="${s.id}" data-act="del">حذف</button></td>`; tbody.appendChild(tr); }); tbody.addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; const id=b.dataset.id; if(confirm('حذف الحصة؟')){ DB.schedules=DB.schedules.filter(x=>x.id!==id); renderSchedules(); }}); refreshStats(); }
+
+  function renderExams(){ sectionContent.innerHTML = `<div class="card"><h3>الامتحانات</h3><div class="form-row"><input id="examName" placeholder="اسم الامتحان (مثال: نصف العام)"/><input id="examDate" placeholder="تاريخ (YYYY-MM-DD)"/><button class="btn" id="addExamBtn">اضافة امتحان</button></div><table id="examsTable"><thead><tr><th>الاسم</th><th>التاريخ</th><th>اجراءات</th></tr></thead><tbody></tbody></table></div>`; $$('#addExamBtn').addEventListener('click', ()=>{ const name=$$('#examName').value.trim(); const date=$$('#examDate').value.trim(); if(!name||!date){alert('املأ الحقول');return;} DB.exams.push({id:uid('ex'), name, date}); renderExams(); }); const tbody=sectionContent.querySelector('#examsTable tbody'); tbody.innerHTML=''; DB.exams.forEach(e=>{ const tr=document.createElement('tr'); tr.innerHTML=`<td>${e.name}</td><td>${e.date}</td><td class="actions"><button class="btn ghost" data-id="${e.id}" data-act="del">حذف</button></td>`; tbody.appendChild(tr); }); tbody.addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; const id=b.dataset.id; if(confirm('حذف الامتحان؟')){ DB.exams=DB.exams.filter(x=>x.id!==id); renderExams(); }}); refreshStats(); }
+
+  function renderGrades(){ sectionContent.innerHTML = `<div class="card"><h3>الدرجات</h3><div class="form-row"><select id="gradeExam"></select><select id="gradeStudent"></select><select id="gradeSubject"></select><input id="gradeValue" placeholder="الدرجة" /><button class="btn" id="addGradeBtn">سجل درجة</button></div><table id="gradesTable"><thead><tr><th>الامتحان</th><th>الطالب</th><th>المادة</th><th>الدرجة</th><th>اجراءات</th></tr></thead><tbody></tbody></table></div>`; $$('#gradeExam').innerHTML = '<option value="">اختر امتحان</option>' + DB.exams.map(x=>`<option value="${x.id}">${x.name}</option>`).join(''); $$('#gradeStudent').innerHTML = '<option value="">اختر طالب</option>' + DB.students.map(x=>`<option value="${x.id}">${x.name}</option>`).join(''); $$('#gradeSubject').innerHTML = '<option value="">اختر مادة</option>' + DB.subjects.map(x=>`<option value="${x.id}">${x.name}</option>`).join(''); $$('#addGradeBtn').addEventListener('click', ()=>{ const examId=$$('#gradeExam').value; const studentId=$$('#gradeStudent').value; const subjectId=$$('#gradeSubject').value; const val=$$('#gradeValue').value.trim(); if(!examId||!studentId||!subjectId||!val){alert('املأ الحقول');return;} DB.grades.push({id:uid('g'), examId, studentId, subjectId, grade:val}); renderGrades(); }); const tbody=sectionContent.querySelector('#gradesTable tbody'); tbody.innerHTML=''; DB.grades.forEach(g=>{ const ex=DB.exams.find(x=>x.id===g.examId)?.name||'-'; const st=DB.students.find(x=>x.id===g.studentId)?.name||'-'; const sub=DB.subjects.find(x=>x.id===g.subjectId)?.name||'-'; const tr=document.createElement('tr'); tr.innerHTML=`<td>${ex}</td><td>${st}</td><td>${sub}</td><td>${g.grade}</td><td class="actions"><button class="btn ghost" data-id="${g.id}" data-act="del">حذف</button></td>`; tbody.appendChild(tr); }); tbody.addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; const id=b.dataset.id; if(confirm('حذف؟')){ DB.grades=DB.grades.filter(x=>x.id!==id); renderGrades(); }}); refreshStats(); }
+
+  function renderAttendance(){ sectionContent.innerHTML = `<div class="card"><h3>الحضور والغياب</h3><div class="form-row"><select id="attStudent"></select><input id="attDate" placeholder="YYYY-MM-DD" /><select id="attStatus"><option value="present">حاضر</option><option value="absent">غائب</option></select><button class="btn" id="addAtt">سجل</button></div><table id="attTable"><thead><tr><th>التاريخ</th><th>الطالب</th><th>الحالة</th><th>اجراءات</th></tr></thead><tbody></tbody></table></div>`; $$('#attStudent').innerHTML = '<option value="">اختر طالب</option>' + DB.students.map(x=>`<option value="${x.id}">${x.name}</option>`).join(''); $$('#addAtt').addEventListener('click', ()=>{ const sid=$$('#attStudent').value; const date=$$('#attDate').value.trim(); const status=$$('#attStatus').value; if(!sid||!date){alert('اختر طالب وادخل تاريخ');return;} DB.attendance.push({id:uid('a'), studentId:sid, date, status}); renderAttendance(); }); const tbody=sectionContent.querySelector('#attTable tbody'); tbody.innerHTML=''; DB.attendance.forEach(a=>{ const st=DB.students.find(x=>x.id===a.studentId)?.name||'-'; const tr=document.createElement('tr'); tr.innerHTML=`<td>${a.date}</td><td>${st}</td><td>${a.status}</td><td class="actions"><button class="btn ghost" data-id="${a.id}" data-act="del">حذف</button></td>`; tbody.appendChild(tr); }); tbody.addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; const id=b.dataset.id; if(confirm('حذف السجل؟')){ DB.attendance=DB.attendance.filter(x=>x.id!==id); renderAttendance(); }}); refreshStats(); }
+
+  function renderParents(){ sectionContent.innerHTML = `<div class="card"><h3>أولياء الأمور</h3><div class="form-row"><input id="parentName" placeholder="اسم ولي الأمر"/><select id="parentStudent"></select><button class="btn" id="addParentBtn">اضافة</button></div><table id="parentsTable"><thead><tr><th>الاسم</th><th>الطالب</th><th>اجراءات</th></tr></thead><tbody></tbody></table></div>`; $$('#parentStudent').innerHTML = '<option value="">اختر طالب</option>' + DB.students.map(x=>`<option value="${x.id}">${x.name}</option>`).join(''); $$('#addParentBtn').addEventListener('click', ()=>{ const name=$$('#parentName').value.trim(); const sid=$$('#parentStudent').value; if(!name||!sid){alert('املأ الحقول');return;} const p={id:uid('p'), name, studentId:sid}; DB.parents.push(p); const st=DB.students.find(x=>x.id===sid); if(st) st.parentId=p.id; renderParents(); }); const tbody=sectionContent.querySelector('#parentsTable tbody'); tbody.innerHTML=''; DB.parents.forEach(p=>{ const st=DB.students.find(x=>x.id===p.studentId)?.name||'-'; const tr=document.createElement('tr'); tr.innerHTML=`<td>${p.name}</td><td>${st}</td><td class="actions"><button class="btn ghost" data-id="${p.id}" data-act="del">حذف</button></td>`; tbody.appendChild(tr); }); tbody.addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; const id=b.dataset.id; if(confirm('حذف؟')){ DB.parents=DB.parents.filter(x=>x.id!==id); renderParents(); }}); refreshStats(); }
+
+  // ---------- الرسوم والفواتير (مطور) ----------
+  function renderFees(){ sectionContent.innerHTML = `
+    <div class="card"><h3>الرسوم والفواتير</h3>
+      <div class="form-row"><select id="feeStudent"></select><input id="feeTotal" placeholder="مبلغ الفاتورة"/><input id="feeInstall" placeholder="قيمة القسط (خيار)"/><button class="btn" id="addFeeBtn">انشاء فاتورة</button></div>
+      <table id="feesTable"><thead><tr><th>الطالب</th><th>المجموع</th><th>مدفوع</th><th>المتبقي</th><th>قيمة القسط</th><th>اجراء</th></tr></thead><tbody></tbody></table>
+    </div>
+  `;
+    $$('#feeStudent').innerHTML = '<option value="">اختر طالب</option>' + DB.students.map(x=>`<option value="${x.id}">${x.name}</option>`).join('');
+    $$('#addFeeBtn').addEventListener('click', ()=>{ const sid=$$('#feeStudent').value; const total=Number($$('#feeTotal').value); const inst=Number($$('#feeInstall').value) || 0; if(!sid||!total){alert('املأ الحقول');return;} DB.fees.push({id:uid('fee'), studentId:sid, total, installment:inst, createdDate:new Date().toISOString().slice(0,10)}); renderFees(); });
+    function renderFeesTable(){ const tbody = sectionContent.querySelector('#feesTable tbody'); tbody.innerHTML=''; DB.fees.forEach(f=>{ const st=DB.students.find(x=>x.id===f.studentId)?.name||'-'; const paid = DB.feePayments.filter(p=>p.feeId===f.id).reduce((a,b)=>a+Number(b.amount),0); const rem = f.total - paid; const tr=document.createElement('tr'); tr.innerHTML = `<td>${st}</td><td>${f.total}</td><td>${paid}</td><td>${rem}</td><td>${f.installment||0}</td><td class="actions"><button class="btn ghost" data-id="${f.id}" data-act="pay">سجل دفعة</button><button class="btn" data-id="${f.id}" data-act="view">تفاصيل</button><button class="btn ghost" data-id="${f.id}" data-act="del">حذف</button></td>`; tbody.appendChild(tr); });
+      tbody.addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; const id=b.dataset.id; const act=b.dataset.act; if(act==='del'){ if(confirm('حذف الفاتورة ودفعاتها؟')){ DB.fees=DB.fees.filter(x=>x.id!==id); DB.feePayments=DB.feePayments.filter(p=>p.feeId!==id); renderFees(); }} if(act==='pay'){ const f=DB.fees.find(x=>x.id===id); const defaultAmt = Math.min(f.installment||f.total, f.total - DB.feePayments.filter(p=>p.feeId===id).reduce((a,b)=>a+Number(b.amount),0)); const amt = prompt('ادخل مبلغ الدفعة', defaultAmt); if(amt){ DB.feePayments.push({id:uid('fp'), feeId:id, studentId:f.studentId, amount:Number(amt), date:new Date().toISOString().slice(0,10)}); renderFees(); refreshStats(); } } if(act==='view'){ showFeeDetails(id); } });
+    }
+    function showFeeDetails(feeId){ const fee = DB.fees.find(f=>f.id===feeId); const student = DB.students.find(s=>s.id===fee.studentId); sectionContent.innerHTML = `<div class="card"><h3>تفاصيل الفاتورة — ${student?.name||'-'}</h3><div>المجموع: ${fee.total} — قسط: ${fee.installment||0}</div><div style="margin-top:10px"><button class="btn ghost" id="backFees">العودة</button></div><div id="paymentsArea" style="margin-top:12px"></div></div>`; $$('#backFees').addEventListener('click', ()=>renderFees()); renderPaymentsList(); function renderPaymentsList(){ const pa = $$('#paymentsArea'); pa.innerHTML=''; const payments = DB.feePayments.filter(p=>p.feeId===feeId); if(payments.length===0) pa.innerHTML='<div class="muted">لا توجد دفعات بعد</div>';
+        payments.forEach(p=>{ const div=document.createElement('div'); div.style.borderTop='1px solid #eee'; div.style.padding='8px 0'; div.innerHTML = `<div>المبلغ: ${p.amount} — التاريخ: ${p.date} <button class="btn ghost delP" data-id="${p.id}">حذف دفعة</button></div>`; pa.appendChild(div); });
+        pa.querySelectorAll('.delP').forEach(b=>b.addEventListener('click', ()=>{ if(confirm('حذف الدفعة؟')){ DB.feePayments = DB.feePayments.filter(x=>x.id!==b.dataset.id); renderPaymentsList(); renderFees(); }})); }
+    }
+    renderFeesTable(); refreshStats(); }
+
+  // ---------- شؤون الموظفين ----------
+  function renderStaff(){ sectionContent.innerHTML = `<div class="card"><h3>شؤون الموظفين</h3><div class="form-row"><input id="staffName" placeholder="اسم الموظف"/><input id="staffRole" placeholder="الدور"/><button class="btn" id="addStaff">اضافة</button></div><table id="staffTable"><thead><tr><th>الاسم</th><th>الدور</th><th>اجراءات</th></tr></thead><tbody></tbody></table></div>`; $$('#addStaff').addEventListener('click', ()=>{ const name=$$('#staffName').value.trim(); const role=$$('#staffRole').value.trim(); if(!name||!role){alert('املأ الحقول');return;} DB.staff.push({id:uid('stf'), name, role}); renderStaff(); }); const tbody=sectionContent.querySelector('#staffTable tbody'); tbody.innerHTML=''; DB.staff.forEach(s=>{ const tr=document.createElement('tr'); tr.innerHTML=`<td>${s.name}</td><td>${s.role}</td><td class="actions"><button class="btn ghost" data-id="${s.id}" data-act="del">حذف</button></td>`; tbody.appendChild(tr); }); tbody.addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; const id=b.dataset.id; if(confirm('حذف الموظف؟')){ DB.staff=DB.staff.filter(x=>x.id!==id); renderStaff(); }}); refreshStats(); }
+
+  // ---------- الرواتب والمحاسبة (متطور) ----------
+  function renderPayroll(){ sectionContent.innerHTML = `<div class="card"><h3>الرواتب والمحاسبة</h3><div class="form-row"><select id="payStaff"></select><input id="payAmount" placeholder="المبلغ"/><button class="btn" id="payBtn">سجل راتب (أضف كمستحق)</button></div><table id="payTable"><thead><tr><th>الموظف</th><th>المبلغ</th><th>تاريخ</th><th>تم الصرف</th><th>اجراءات</th></tr></thead><tbody></tbody></table></div>`; $$('#payStaff').innerHTML = '<option value="">اختر موظف</option>' + DB.staff.map(x=>`<option value="${x.id}">${x.name}</option>`).join(''); $$('#payBtn').addEventListener('click', ()=>{ const id=$$('#payStaff').value; const amt=Number($$('#payAmount').value); if(!id||!amt){alert('املأ الحقول');return;} DB.payroll.push({id:uid('pay'), staffId:id, amount:amt, date:new Date().toISOString().slice(0,10), paid:false}); renderPayroll(); }); function renderPayTable(){ const tbody=sectionContent.querySelector('#payTable tbody'); tbody.innerHTML=''; DB.payroll.forEach(p=>{ const st=DB.staff.find(x=>x.id===p.staffId)?.name||'-'; const tr=document.createElement('tr'); tr.innerHTML=`<td>${st}</td><td>${p.amount}</td><td>${p.date}</td><td>${p.paid? 'نعم':'لا'}</td><td class="actions"><button class="btn" data-id="${p.id}" data-act="toggle">${p.paid? 'ارجهع':'صرف'}</button><button class="btn ghost" data-id="${p.id}" data-act="del">حذف</button></td>`; tbody.appendChild(tr); }); tbody.addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; const id=b.dataset.id; const act=b.dataset.act; if(act==='del'){ if(confirm('حذف؟')){ DB.payroll=DB.payroll.filter(x=>x.id!==id); renderPayroll(); }} if(act==='toggle'){ const p=DB.payroll.find(x=>x.id===id); if(!p.paid){ if(confirm('تأكيد صرف هذا الراتب الآن؟')){ p.paid=true; p.date=new Date().toISOString().slice(0,10); } } else { if(confirm('تمييز كغير مصروف؟')){ p.paid=false; } } renderPayroll(); }}); }
+    renderPayTable(); refreshStats(); }
+
+  // ---------- المكتبة ----------
+  function renderLibrary(){ sectionContent.innerHTML = `<div class="card"><h3>المكتبة</h3><div class="form-row"><input id="bookTitle" placeholder="عنوان الكتاب"/><input id="bookQty" placeholder="الكمية"/><button class="btn" id="addBook">اضافة كتاب</button></div><table id="booksTable"><thead><tr><th>العنوان</th><th>الكمية</th><th>اجراءات</th></tr></thead><tbody></tbody></table></div>`; $$('#addBook').addEventListener('click', ()=>{ const title=$$('#bookTitle').value.trim(); const qty=Number($$('#bookQty').value); if(!title||!qty){alert('املأ الحقول');return;} DB.library.push({id:uid('bk'), title, qty}); renderLibrary(); }); const tbody=sectionContent.querySelector('#booksTable tbody'); tbody.innerHTML=''; DB.library.forEach(b=>{ const tr=document.createElement('tr'); tr.innerHTML=`<td>${b.title}</td><td>${b.qty}</td><td class="actions"><button class="btn ghost" data-id="${b.id}" data-act="del">حذف</button></td>`; tbody.appendChild(tr); }); tbody.addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; const id=b.dataset.id; if(confirm('حذف الكتاب؟')){ DB.library=DB.library.filter(x=>x.id!==id); renderLibrary(); }}); refreshStats(); }
+
+  // ---------- المخزون (مع تكلفة) ----------
+  function renderInventory(){ sectionContent.innerHTML = `<div class="card"><h3>المخزون / مشتريات</h3><div class="form-row"><input id="invName" placeholder="اسم مورد/مادة"/><input id="invQty" placeholder="الكمية"/><input id="invCost" placeholder="تكلفة الوحدة"/><input id="invDate" placeholder="YYYY-MM-DD" value="${new Date().toISOString().slice(0,10)}"/><button class="btn" id="addInv">اضافة شراء</button></div><table id="invTable"><thead><tr><th>الاسم</th><th>الكمية</th><th>تكلفة الوحدة</th><th>اجمالي التكلفة</th><th>التاريخ</th><th>اجراءات</th></tr></thead><tbody></tbody></table></div>`;
+    $$('#addInv').addEventListener('click', ()=>{ const name=$$('#invName').value.trim(); const qty=Number($$('#invQty').value); const cost=Number($$('#invCost').value); const date=$$('#invDate').value||new Date().toISOString().slice(0,10); if(!name||!qty||!cost){alert('املأ الحقول');return;} DB.inventory.push({id:uid('i'), name, qty, costPerUnit:cost, date}); renderInventory(); });
+    const tbody=sectionContent.querySelector('#invTable tbody'); tbody.innerHTML=''; DB.inventory.forEach(i=>{ const total=Number(i.qty)*Number(i.costPerUnit); const tr=document.createElement('tr'); tr.innerHTML=`<td>${i.name}</td><td>${i.qty}</td><td>${i.costPerUnit}</td><td>${total}</td><td>${i.date}</td><td class="actions"><button class="btn ghost" data-id="${i.id}" data-act="del">حذف</button></td>`; tbody.appendChild(tr); }); tbody.addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; const id=b.dataset.id; if(confirm('حذف السجل؟')){ DB.inventory=DB.inventory.filter(x=>x.id!==id); renderInventory(); }}); refreshStats(); }
+
+  // ---------- الأنشطة والنقل والتقارير والصلاحيات ----------
+  function renderActivities(){ sectionContent.innerHTML = `<div class="card"><h3>الأنشطة المدرسية</h3><div class="form-row"><input id="actName" placeholder="اسم النشاط"/><input id="actDate" placeholder="YYYY-MM-DD"/><button class="btn" id="addAct">اضافة</button></div><table id="actTable"><thead><tr><th>النشاط</th><th>التاريخ</th><th>اجراءات</th></tr></thead><tbody></tbody></table></div>`; $$('#addAct').addEventListener('click', ()=>{ const name=$$('#actName').value.trim(); const date=$$('#actDate').value.trim(); if(!name||!date){alert('املأ الحقول');return;} DB.activities.push({id:uid('act'), name, date}); renderActivities(); }); const tbody=sectionContent.querySelector('#actTable tbody'); tbody.innerHTML=''; DB.activities.forEach(a=>{ const tr=document.createElement('tr'); tr.innerHTML=`<td>${a.name}</td><td>${a.date}</td><td class="actions"><button class="btn ghost" data-id="${a.id}" data-act="del">حذف</button></td>`; tbody.appendChild(tr); }); tbody.addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; const id=b.dataset.id; if(confirm('حذف؟')){ DB.activities=DB.activities.filter(x=>x.id!==id); renderActivities(); }}); refreshStats(); }
+
+  function renderTransport(){ sectionContent.innerHTML = `<div class="card"><h3>النقل المدرسي</h3><div class="form-row"><input id="vehName" placeholder="اسم المركبة/الخط"/><input id="vehCapacity" placeholder="العدد"/><button class="btn" id="addVeh">اضافة</button></div><table id="vehTable"><thead><tr><th>الخط</th><th>السعة</th><th>اجراءات</th></tr></thead><tbody></tbody></table></div>`; $$('#addVeh').addEventListener('click', ()=>{ const name=$$('#vehName').value.trim(); const cap=$$('#vehCapacity').value.trim(); if(!name||!cap){alert('املأ الحقول');return;} DB.transport.push({id:uid('tr'), name, capacity:cap}); renderTransport(); }); const tbody=sectionContent.querySelector('#vehTable tbody'); tbody.innerHTML=''; DB.transport.forEach(t=>{ const tr=document.createElement('tr'); tr.innerHTML=`<td>${t.name}</td><td>${t.capacity}</td><td class="actions"><button class="btn ghost" data-id="${t.id}" data-act="del">حذف</button></td>`; tbody.appendChild(tr); }); tbody.addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; const id=b.dataset.id; if(confirm('حذف؟')){ DB.transport=DB.transport.filter(x=>x.id!==id); renderTransport(); }}); refreshStats(); }
+
+  function renderReports(){ sectionContent.innerHTML = `<div class="card"><h3>التقارير</h3><div class="muted">توليد تقارير مبسطة على أساس ما تم إدخاله</div><div style="margin-top:12px"><button class="btn" id="reportStudents">تقرير عدد الطلاب</button><button class="btn" id="reportFinance">تقرير مالي (اليوم)</button></div><div id="reportArea" style="margin-top:12px"></div></div>`; $$('#reportStudents').addEventListener('click', ()=>{ $$('#reportArea').innerText = `الطلاب: ${DB.students.length} \nالصفوف: ${DB.classes.length} \nالمواد: ${DB.subjects.length}`; }); $$('#reportFinance').addEventListener('click', ()=>{ const today = new Date().toISOString().slice(0,10); const income = DB.feePayments.filter(p=>p.date===today).reduce((a,b)=>a+Number(b.amount),0); const invCost = DB.inventory.filter(i=>i.date===today).reduce((a,b)=>a+Number(b.qty)*Number(b.costPerUnit),0); $$('#reportArea').innerText = `تقرير ${today}: دخل: ${income} — مصروفات مخزون: ${invCost}`; }); }
+
+  function renderRoles(){ sectionContent.innerHTML = `<div class="card"><h3>الصلاحيات والأمان</h3><div class="muted">نموذج مبسط جداً</div><div class="form-row"><input id="roleName" placeholder="اسم الصلاحية (مثال: محاسب)"/><button class="btn" id="addRole">اضافة دور</button></div><table id="roleTable"><thead><tr><th>الدور</th><th>اجراءات</th></tr></thead><tbody></tbody></table></div>`; $$('#addRole').addEventListener('click', ()=>{ const name=$$('#roleName').value.trim(); if(!name){alert('اكتب اسم الدور');return;} DB.roles.push({id:uid('r'), name}); renderRoles(); }); const tbody=sectionContent.querySelector('#roleTable tbody'); tbody.innerHTML=''; DB.roles.forEach(r=>{ const tr=document.createElement('tr'); tr.innerHTML=`<td>${r.name}</td><td class="actions"><button class="btn ghost" data-id="${r.id}" data-act="del">حذف</button></td>`; tbody.appendChild(tr); }); tbody.addEventListener('click', e=>{ const b=e.target.closest('button'); if(!b) return; const id=b.dataset.id; if(confirm('حذف؟')){ DB.roles=DB.roles.filter(x=>x.id!==id); renderRoles(); }}); }
+
+  // ---------- أدوات عامة ----------
+  $$('#btnResetAll').addEventListener('click', ()=>{ if(confirm('سيتم مسح كل البيانات (في الذاكرة). هل أنت متأكد؟')){ for(const k in DB) DB[k]=Array.isArray(DB[k])?[]:DB[k]; DB.roles=[{id:'admin',name:'مشرف'}]; openSection(0); }});
+
+  $$('#globalSearch').addEventListener('input', e=>{ const q=e.target.value.trim().toLowerCase(); if(!q) return; const fs = DB.students.find(s=>s.name.toLowerCase().includes(q)); if(fs){ openSection(SECTIONS.indexOf('الطلاب')); setTimeout(()=>{ const row = document.querySelector('#studentsTable tbody'); if(row) row.querySelectorAll('tr').forEach(tr=>{ if(tr.firstChild.innerText.includes(fs.name)){ tr.style.background='rgba(18,102,241,0.06)'; setTimeout(()=>tr.style.background='',2000); }}); },50); return; } const ft = DB.teachers.find(t=>t.name.toLowerCase().includes(q)); if(ft){ openSection(SECTIONS.indexOf('المعلمين')); setTimeout(()=>{ const row = document.querySelector('#teachersTable tbody'); if(row) row.querySelectorAll('tr').forEach(tr=>{ if(tr.firstChild.innerText.includes(ft.name)){ tr.style.background='rgba(18,102,241,0.06)'; setTimeout(()=>tr.style.background='',2000); }}); },50); return; } });
+
+  $$('#quickAdd').addEventListener('click', ()=>{ const name = $$('#quickName').value.trim(); const type = $$('#quickType').value; if(!name){ alert('ضع اسم.'); return; } if(type==='student'){ DB.students.push({id:uid('stu'), name, classId:'', sectionId:''}); openSection(SECTIONS.indexOf('الطلاب')); } else { DB.teachers.push({id:uid('t'), name, subjectId:''}); openSection(SECTIONS.indexOf('المعلمين')); } });
+
+  openSection(0);
+
+  // ---------- الحسابات: حساب إجمالي الدخل والمصروفات --- يعتمد على تواريخ (YYYY-MM-DD) ----------
+  function computeDashboardTotals(){
+    const today = new Date().toISOString().slice(0,10);
+    const now = new Date();
+    const year = now.getFullYear(); const month = now.getMonth();
+    // helper to get week start
+    const weekStart = new Date(now); weekStart.setDate(now.getDate() - now.getDay()); weekStart.setHours(0,0,0,0);
+
+    const incomeDay = DB.feePayments.filter(p=>p.date===today).reduce((a,b)=>a+Number(b.amount),0);
+    const incomeWeek = DB.feePayments.filter(p=>new Date(p.date) >= weekStart).reduce((a,b)=>a+Number(b.amount),0);
+    const incomeMonth = DB.feePayments.filter(p=>{ const d=new Date(p.date); return d.getFullYear()===year && d.getMonth()===month; }).reduce((a,b)=>a+Number(b.amount),0);
+    const incomeYear = DB.feePayments.filter(p=>new Date(p.date).getFullYear()===year).reduce((a,b)=>a+Number(b.amount),0);
+
+    const expenseInvDay = DB.inventory.filter(i=>i.date===today).reduce((a,b)=>a + Number(b.qty)*Number(b.costPerUnit),0);
+    const teachersOwed = DB.payroll.filter(p=>!p.paid).reduce((a,b)=>a+Number(b.amount),0);
+
+    $$('#incomeDay').innerText = incomeDay;
+    $$('#incomeWeek').innerText = incomeWeek;
+    $$('#incomeMonth').innerText = incomeMonth;
+    $$('#incomeYear').innerText = incomeYear;
+    $$('#expenseInvDay').innerText = expenseInvDay;
+    $$('#teachersOwed').innerText = teachersOwed;
+  }
+
+  // تحديث دوري بعد أي تغيير (قم باستدعائها بعد عمليات الإدخال)
+
+  // ensure computeDashboardTotals runs after any change by wrapping few key mutators
+  const originalPush = Array.prototype.push;
+
+  // small helper - call compute after DOM updates where needed
+  function safeUpdate(){ setTimeout(()=>{ refreshStats(); },30); }
+
+  // override push on DB arrays? (too heavy) -> instead call safeUpdate in places above where we modify DB
+
+  // Add calls in key places already present where render... calls refreshStats(); so totals update.
+
+  // final safety: run compute each 2 seconds to keep dashboard live while editing
+  setInterval(computeDashboardTotals,1500);
+
+  </script>
+</body>
+</html>
